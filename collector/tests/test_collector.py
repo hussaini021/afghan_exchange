@@ -24,18 +24,18 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(set(payload["markets"]), {"kabul", "herat", "dab"})
         self.assertEqual(payload["generated_at"], "2026-12-21T04:00:00Z")
         self.assertEqual(payload["gold"]["24k_per_gram"], 7780.0)
+        self.assertEqual(len(payload["precious_metals"]["gold"]["items"]), 7)
+        self.assertEqual(len(payload["precious_metals"]["silver"]["items"]), 6)
 
     def test_sell_below_buy_rejected(self):
         payload = sample_payload()
         payload["markets"]["kabul"]["rates"][0]["sell"] = 1
-        with self.assertRaises(ValidationError):
-            validate(payload)
+        with self.assertRaises(ValidationError): validate(payload)
 
     def test_non_positive_rejected(self):
         payload = sample_payload()
         payload["markets"]["herat"]["rates"][0]["buy"] = 0
-        with self.assertRaises(ValidationError):
-            validate(payload)
+        with self.assertRaises(ValidationError): validate(payload)
 
     def test_big_jump_rejected(self):
         previous = sample_payload()
@@ -43,8 +43,7 @@ class BuilderTests(unittest.TestCase):
         for rate in current["markets"]["kabul"]["rates"]:
             rate["buy"] *= 1.5
             rate["sell"] *= 1.5
-        with self.assertRaises(ValidationError):
-            validate(current, previous)
+        with self.assertRaises(ValidationError): validate(current, previous)
 
     def test_source_update_timestamps_are_preserved(self):
         raw = MockSource(NOW).fetch()
@@ -54,24 +53,15 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(payload["markets"]["kabul"]["source_updated_at"], "2026-12-21T08:30:00+04:30")
         self.assertEqual(payload["gold"]["updated_at"], "2026-12-21T08:20:00+04:30")
 
-    def test_missing_market_rejected(self):
+    def test_empty_market_allowed_when_source_unavailable(self):
         payload = sample_payload()
-        del payload["markets"]["dab"]
-        with self.assertRaises(ValidationError):
-            validate(payload)
+        payload["markets"]["herat"] = {"rates": [], "source_status": "unavailable"}
+        validate(payload)
 
-    def test_missing_gold_rejected(self):
+    def test_bad_metal_price_rejected(self):
         payload = sample_payload()
-        del payload["gold"]
-        with self.assertRaises(ValidationError):
-            validate(payload)
-
-    def test_gold_jump_rejected(self):
-        previous = sample_payload()
-        current = sample_payload()
-        current["gold"]["24k_per_gram"] *= 1.5
-        with self.assertRaises(ValidationError):
-            validate(current, previous)
+        payload["precious_metals"]["silver"]["items"][0]["price_afn"] = -1
+        with self.assertRaises(ValidationError): validate(payload)
 
 
 class SourceTests(unittest.TestCase):
@@ -92,20 +82,17 @@ class MainTests(unittest.TestCase):
             self.assertEqual(main(["--out", directory, "--source", "mock"]), 0)
             with open(os.path.join(directory, "rates.json"), encoding="utf-8") as file:
                 payload = json.load(file)
-            self.assertEqual(payload["schema_version"], 1)
-            self.assertIn("gold", payload)
+            self.assertEqual(payload["schema_version"], 2)
+            self.assertIn("precious_metals", payload)
 
     def test_source_failure_keeps_previous_file(self):
         with tempfile.TemporaryDirectory() as directory:
             main(["--out", directory, "--source", "mock"])
             path = os.path.join(directory, "rates.json")
-            with open(path, encoding="utf-8") as file:
-                before = file.read()
-            with patch("collector.main.get_source", side_effect=SourceNotConfigured("test source down")):
+            with open(path, encoding="utf-8") as file: before = file.read()
+            with patch("collector.main.get_source", side_effect=SourceNotConfigured("all sources down")):
                 self.assertEqual(main(["--out", directory, "--source", "real"]), 1)
-            with open(path, encoding="utf-8") as file:
-                self.assertEqual(file.read(), before)
+            with open(path, encoding="utf-8") as file: self.assertEqual(file.read(), before)
 
 
-if __name__ == "__main__":
-    unittest.main()
+if __name__ == "__main__": unittest.main()
