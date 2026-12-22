@@ -1,13 +1,15 @@
 name: Update rates
 
 # ساعت‌ها UTC هستند. کابل = UTC+4:30
-# ۰۸:۰۰ تا ۱۷:۰۰ کابل = ۰۳:۳۰ تا ۱۲:۳۰ UTC  => ۱۹ اجرا در روز
-# روزها: شنبه(6) تا پنجشنبه(4). جمعه(5) اجرا نمی‌شود.
+# ۰۸:۰۰ تا ۱۷:۰۰ کابل
+# شنبه تا پنجشنبه؛ جمعه اجرا نمی‌شود.
+
 on:
   schedule:
     - cron: "30 3 * * 0,1,2,3,4,6"
     - cron: "0,30 4-12 * * 0,1,2,3,4,6"
-  workflow_dispatch: # اجرای دستی از تب Actions
+
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,13 +24,19 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
@@ -39,20 +47,33 @@ jobs:
       - name: Collect rates
         working-directory: collector
         env:
-          # تا تأیید API واقعی روی mock می‌ماند. بعداً در Settings > Variables مقدار real می‌گذاریم.
           RATE_SOURCE: ${{ vars.RATE_SOURCE || 'real' }}
         run: python -m collector.main --out public
 
-      - name: Save latest rates in repo (also keeps schedule alive)
+      - name: Save latest rates in repo
         run: |
           git config user.name "rates-bot"
           git config user.email "rates-bot@users.noreply.github.com"
-          git add collector/public/rates.json
-          git diff --cached --quiet || (git commit -m "Update rates" && git push)
 
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          git add collector/public/rates.json
+
+          if git diff --cached --quiet; then
+            echo "No changes in rates."
+          else
+            git commit -m "Update rates"
+
+            git pull --rebase origin main
+            git push origin main
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
           path: collector/public
-      - id: deployment
+
+      - name: Deploy GitHub Pages
+        id: deployment
         uses: actions/deploy-pages@v4
