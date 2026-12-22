@@ -1,16 +1,11 @@
 name: Update rates
 
-# ساعت‌ها UTC هستند. کابل = UTC+4:30
-# ۰۸:۱۷ تا ۱۷:۱۷ کابل = UTC ۰۳:۴۷ تا ۱۲:۴۷  => ۱۹ اجرا در روز
-# روزها: شنبه(6) تا پنجشنبه(4). جمعه(5) اجرا نمی‌شود.
+# UTC؛ کابل UTC+4:30. اجرا: 08:17 تا 17:17 کابل، هر ۳۰ دقیقه، شنبه تا پنجشنبه.
 on:
   schedule:
-    # UTC، با فاصله از دقیقه صفر هر ساعت تا احتمال تأخیر صف GitHub کمتر شود.
-    # کابل UTC+4:30؛ از 08:17 تا 17:17 کابل، هر ۳۰ دقیقه.
     - cron: "47 3 * * 0-4,6"
-    - cron: "17,47 4-11 * * 0-4,6"
-    - cron: "17,47 12 * * 0-4,6"
-  workflow_dispatch: # اجرای دستی از تب Actions
+    - cron: "17,47 4-12 * * 0-4,6"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,7 +19,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -37,27 +32,25 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Run tests
+      - name: Run offline tests
         working-directory: collector
         run: python -m unittest discover -s tests -v
 
-      - name: Collect rates
+      - name: Collect public webpage rates (no paid API)
         working-directory: collector
         env:
-          # منبع زنده: جدول عمومی الان‌چند، DAB، بازار هرات و طلای ExchangeRates247.
           RATE_SOURCE: ${{ vars.RATE_SOURCE || 'real' }}
         run: python -m collector.main --out public
 
-      - name: Save latest rates in repo (also keeps schedule alive)
+      - name: Save latest rates in repository
         run: |
           git config user.name "rates-bot"
           git config user.email "rates-bot@users.noreply.github.com"
           git add collector/public/rates.json
           if git diff --cached --quiet; then
-            echo "No changes in rates."
+            echo "No data-file changes to commit."
           else
-            git commit -m "Update rates"
-            git pull --rebase origin main
+            git commit -m "Update public exchange and metal rates"
             git push origin HEAD:main
           fi
 
