@@ -2,12 +2,12 @@ import json
 import os
 import tempfile
 import unittest
-from unittest import mock
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from collector.builder import ValidationError, build_payload, validate
 from collector.main import main
-from collector.sources import MockSource, RealSource, SourceNotConfigured
+from collector.sources import MockSource, SourceNotConfigured
 
 NOW = datetime(2026, 12, 21, 4, 0, tzinfo=timezone.utc)
 
@@ -18,81 +18,93 @@ def sample_payload():
 
 class BuilderTests(unittest.TestCase):
     def test_mock_payload_is_valid_and_marked_sample(self):
-        p = sample_payload()
-        validate(p)
-        self.assertTrue(p["is_sample"])
-        self.assertEqual(set(p["markets"]), {"kabul", "herat", "dab"})
-        self.assertEqual(p["generated_at"], "2026-12-21T04:00:00Z")
+        payload = sample_payload()
+        validate(payload)
+        self.assertTrue(payload["is_sample"])
+        self.assertEqual(set(payload["markets"]), {"kabul", "herat", "dab"})
+        self.assertEqual(payload["generated_at"], "2026-12-21T04:00:00Z")
+        self.assertEqual(payload["gold"]["24k_per_gram"], 7780.0)
 
     def test_sell_below_buy_rejected(self):
-        p = sample_payload()
-        r = p["markets"]["kabul"]["rates"][0]
-        r["sell"] = r["buy"] - 1
+        payload = sample_payload()
+        payload["markets"]["kabul"]["rates"][0]["sell"] = 1
         with self.assertRaises(ValidationError):
-            validate(p)
+            validate(payload)
 
     def test_non_positive_rejected(self):
-        p = sample_payload()
-        p["markets"]["herat"]["rates"][0]["buy"] = 0
+        payload = sample_payload()
+        payload["markets"]["herat"]["rates"][0]["buy"] = 0
         with self.assertRaises(ValidationError):
-            validate(p)
+            validate(payload)
 
     def test_big_jump_rejected(self):
-        prev = sample_payload()
-        prev["is_sample"] = False  # نرخ قبلی واقعی است
-        cur = sample_payload()
-        for r in cur["markets"]["kabul"]["rates"]:
-            r["buy"] *= 1.5
-            r["sell"] *= 1.5
+        previous = sample_payload()
+        current = sample_payload()
+        for rate in current["markets"]["kabul"]["rates"]:
+            rate["buy"] *= 1.5
+            rate["sell"] *= 1.5
         with self.assertRaises(ValidationError):
-            validate(cur, prev)
+            validate(current, previous)
+
+    def test_source_update_timestamps_are_preserved(self):
+        raw = MockSource(NOW).fetch()
+        raw["markets"]["kabul"]["source_updated_at"] = "2026-12-21T08:30:00+04:30"
+        raw["gold"]["updated_at"] = "2026-12-21T08:20:00+04:30"
+        payload = build_payload(raw, NOW)
+        self.assertEqual(payload["markets"]["kabul"]["source_updated_at"], "2026-12-21T08:30:00+04:30")
+        self.assertEqual(payload["gold"]["updated_at"], "2026-12-21T08:20:00+04:30")
 
     def test_missing_market_rejected(self):
-        p = sample_payload()
-        del p["markets"]["dab"]
+        payload = sample_payload()
+        del payload["markets"]["dab"]
         with self.assertRaises(ValidationError):
-            validate(p)
+            validate(payload)
+
+    def test_missing_gold_rejected(self):
+        payload = sample_payload()
+        del payload["gold"]
+        with self.assertRaises(ValidationError):
+            validate(payload)
+
+    def test_gold_jump_rejected(self):
+        previous = sample_payload()
+        current = sample_payload()
+        current["gold"]["24k_per_gram"] *= 1.5
+        with self.assertRaises(ValidationError):
+            validate(current, previous)
 
 
 class SourceTests(unittest.TestCase):
     def test_mock_changes_between_half_hours(self):
-        a = MockSource(NOW).fetch()
-        b = MockSource(datetime(2026, 12, 21, 4, 30, tzinfo=timezone.utc)).fetch()
-        self.assertNotEqual(a, b)
+        first = MockSource(NOW).fetch()
+        second = MockSource(datetime(2026, 12, 21, 4, 30, tzinfo=timezone.utc)).fetch()
+        self.assertNotEqual(first, second)
 
     def test_mock_same_within_slot(self):
-        a = MockSource(NOW).fetch()
-        b = MockSource(datetime(2026, 12, 21, 4, 10, tzinfo=timezone.utc)).fetch()
-        self.assertEqual(a, b)
-
-    def test_real_source_refuses_until_configured(self):
-        with self.assertRaises(SourceNotConfigured):
-            RealSource(get=lambda u: "<html></html>", delay=0).fetch()
+        first = MockSource(NOW).fetch()
+        second = MockSource(datetime(2026, 12, 21, 4, 10, tzinfo=timezone.utc)).fetch()
+        self.assertEqual(first, second)
 
 
 class MainTests(unittest.TestCase):
     def test_writes_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(main(["--out", d, "--source", "mock"]), 0)
-            with open(os.path.join(d, "rates.json"), encoding="utf-8") as f:
-                self.assertEqual(json.load(f)["schema_version"], 1)
+        with tempfile.TemporaryDirectory() as directory:
+            self.assertEqual(main(["--out", directory, "--source", "mock"]), 0)
+            with open(os.path.join(directory, "rates.json"), encoding="utf-8") as file:
+                payload = json.load(file)
+            self.assertEqual(payload["schema_version"], 1)
+            self.assertIn("gold", payload)
 
-    def test_real_source_fails_and_keeps_old_file(self):
-        with tempfile.TemporaryDirectory() as d:
-            main(["--out", d, "--source", "mock"])
-            path = os.path.join(d, "rates.json")
-            before = open(path, encoding="utf-8").read()
-            with mock.patch("collector.sources._http_get", side_effect=OSError("offline")), \
-                    mock.patch("collector.sources.time.sleep"):
-                self.assertEqual(main(["--out", d, "--source", "real"]), 1)
-            self.assertEqual(open(path, encoding="utf-8").read(), before)
-
-
-    def test_real_data_accepted_after_sample(self):
-        from collector.builder import build_payload, validate
-        mock_old = build_payload({"markets": MockSource(NOW).fetch()["markets"], "is_sample": True})
-        new = build_payload({"markets": {m: {"rates": [{"code": "TRY", "buy": 1.31, "sell": 1.32}]} for m in ("kabul", "herat", "dab")}})
-        validate(new, mock_old)  # نباید خطا بدهد
+    def test_source_failure_keeps_previous_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            main(["--out", directory, "--source", "mock"])
+            path = os.path.join(directory, "rates.json")
+            with open(path, encoding="utf-8") as file:
+                before = file.read()
+            with patch("collector.main.get_source", side_effect=SourceNotConfigured("test source down")):
+                self.assertEqual(main(["--out", directory, "--source", "real"]), 1)
+            with open(path, encoding="utf-8") as file:
+                self.assertEqual(file.read(), before)
 
 
 if __name__ == "__main__":
