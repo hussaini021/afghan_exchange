@@ -40,10 +40,7 @@ jobs:
         working-directory: collector
         env:
           # تا تأیید API واقعی روی mock می‌ماند. بعداً در Settings > Variables مقدار real می‌گذاریم.
-          RATE_SOURCE: ${{ vars.RATE_SOURCE || 'mock' }}
-          RATE_URL_KABUL: ${{ vars.RATE_URL_KABUL }}
-          RATE_URL_HERAT: ${{ vars.RATE_URL_HERAT }}
-          RATE_URL_DAB: ${{ vars.RATE_URL_DAB }}
+          RATE_SOURCE: ${{ vars.RATE_SOURCE || 'real' }}
         run: python -m collector.main --out public
 
       - name: Save latest rates in repo (also keeps schedule alive)
