@@ -25,20 +25,28 @@ class SourceNotConfigured(Exception):
     pass
 
 
+import html as _html
 import os
+import re
+import time
 import urllib.request
 from html.parser import HTMLParser
 
-NAMES = {
-    "دالر آمریکا": ("USD", 1), "یورو": ("EUR", 1), "پوند انگلیس": ("GBP", 1),
-    "درهم امارات": ("AED", 1), "ریال سعودی": ("SAR", 1), "لیر ترکیه": ("TRY", 1),
-    "هزار کلدار پاکستان": ("PKR", 1000), "هزار روپیه هند": ("INR", 1000),
+SARAFI = "https://sarafi.af/fa/exchange-rates/{market}/{code}-AFN"
+DAB_URL = "https://dab.gov.af/dr/exchange-rates"
+SARAFI_CODES = ["USD", "EUR", "GBP", "PKR", "AED", "SAR", "INR", "TRY"]
+PER_THOUSAND = {"PKR", "INR"}  # سرافی این دو را برای هزار واحد می‌دهد
+_DAB_RAW = {
+    "دالرامریکایی": "USD", "یورو": "EUR", "پوند استرلنگ": "GBP", "فرانک سویس": "CHF",
+    "روپیه هندی": "INR", "روپیه پاکستانی": "PKR", "یووان چینایی": "CNY",
+    "درهم امارات": "AED", "ریال سعودی": "SAR",
 }
+DAB_NAMES = {k.replace(" ", ""): v for k, v in _DAB_RAW.items()}
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٫٬،", "0123456789..,")
 
 
 def _clean(s):
-    return " ".join(s.replace("\u200c", " ").replace("ٔ", "").replace("\u06c0", "").split())
+    return " ".join(_html.unescape(s).replace("\u200c", " ").split())
 
 
 class _Rows(HTMLParser):
@@ -65,44 +73,72 @@ class _Rows(HTMLParser):
             self._row = None
 
 
-def parse_rates(html):
-    """جدول HTML (نام ارز | خرید | فروش) را به فهرست نرخ تبدیل می‌کند."""
+def _num(s):
+    return float(s.translate(_DIGITS).replace(",", ""))
+
+
+def parse_dab(html):
+    """جدول رسمی د افغانستان بانک: ستون‌ها نام | فروش نقده | خرید نقده | ... فقط اولین جدول."""
     p = _Rows()
     p.feed(html)
     out = {}
     for row in p.rows:
-        if len(row) < 3 or row[0] not in NAMES:
+        code = DAB_NAMES.get(row[0].replace(" ", "")) if len(row) >= 3 else None
+        if not code or code in out:
             continue
-        code, div = NAMES[row[0]]
         try:
-            buy = float(row[1].translate(_DIGITS).replace(",", "")) / div
-            sell = float(row[2].translate(_DIGITS).replace(",", "")) / div
+            sell, buy = _num(row[1]), _num(row[2])
         except ValueError:
             continue
-        digits = 4 if buy < 1 else 2
-        out[code] = {"code": code, "buy": round(buy, 4), "sell": round(sell, 4)} if digits == 4 else \
-            {"code": code, "buy": round(buy, 4), "sell": round(sell, 4)}
+        out[code] = {"code": code, "buy": buy, "sell": sell}
     return list(out.values())
 
 
+def parse_sarafi(html, code):
+    """صفحه یک ارز در sarafi.af -> {'kabul': (buy, sell), 'herat': (buy, sell)}."""
+    text = _clean(re.sub(r"<[^>]+>", " ", html)).translate(_DIGITS)
+    div = 1000 if code in PER_THOUSAND else 1
+    res = {}
+    m = re.search(r"خرید\s+([\d.]+)\s+فروش\s+([\d.]+)", text)
+    if m:
+        res["kabul"] = (float(m[1]) / div, float(m[2]) / div)
+    m = re.search(r"مارکیت خراسان مارکیت\s+([\d.]+)\s+([\d.]+)", text)
+    if m:
+        res["herat"] = (float(m[1]) / div, float(m[2]) / div)
+    return res
+
+
+def _http_get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "AfghanExchangeBot/1.0 (rates collector)"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return r.read().decode("utf-8", "replace")
+
+
 class RealSource:
-    """آدرس‌ها فقط از متغیرهای GitHub می‌آیند: RATE_URL_KABUL / _HERAT / _DAB."""
+    """کابل و هرات: sarafi.af (سرای شهزاده / بازار خراسان). د افغانستان بانک: dab.gov.af."""
+
+    def __init__(self, get=_http_get, delay=1.0):
+        self.get, self.delay = get, delay
 
     def fetch(self):
-        markets = {}
-        for m in ("kabul", "herat", "dab"):
-            url = os.environ.get(f"RATE_URL_{m.upper()}")
-            rates = []
-            if url:
-                req = urllib.request.Request(url, headers={"User-Agent": "AfghanExchangeBot/1.0"})
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    rates = parse_rates(r.read().decode("utf-8", "replace"))
-                if not rates:
-                    raise SourceNotConfigured(f"جدول نرخ برای {m} پیدا نشد")
-            markets[m] = {"rates": rates}
-        if not markets["kabul"]["rates"]:
-            raise SourceNotConfigured("RATE_URL_KABUL تنظیم نشده است")
-        return {"markets": markets, "is_sample": False}
+        markets = {"kabul": [], "herat": [], "dab": []}
+        for code in SARAFI_CODES:
+            try:
+                page = self.get(SARAFI.format(market="sarai-shahzada", code=code))
+                for m, (buy, sell) in parse_sarafi(page, code).items():
+                    markets[m].append({"code": code, "buy": round(buy, 4), "sell": round(sell, 4)})
+            except Exception as e:  # یک ارز خراب نباید همه را خراب کند
+                print(f"WARN {code}: {e}")
+            time.sleep(self.delay)
+        if not any(r["code"] == "USD" for r in markets["kabul"]):
+            raise SourceNotConfigured("نرخ دالر کابل از sarafi.af خوانده نشد")
+        try:
+            markets["dab"] = parse_dab(self.get(DAB_URL))
+        except Exception as e:
+            print(f"WARN dab: {e}")
+        if not any(r["code"] == "USD" for r in markets["dab"]):
+            raise SourceNotConfigured("نرخ د افغانستان بانک خوانده نشد")
+        return {"markets": {m: {"rates": r} for m, r in markets.items()}, "is_sample": False}
 
 
 class MockSource:
