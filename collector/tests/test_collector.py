@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 
 from collector.builder import ValidationError, build_payload, validate
@@ -38,6 +39,7 @@ class BuilderTests(unittest.TestCase):
 
     def test_big_jump_rejected(self):
         prev = sample_payload()
+        prev["is_sample"] = False  # نرخ قبلی واقعی است
         cur = sample_payload()
         for r in cur["markets"]["kabul"]["rates"]:
             r["buy"] *= 1.5
@@ -65,7 +67,7 @@ class SourceTests(unittest.TestCase):
 
     def test_real_source_refuses_until_configured(self):
         with self.assertRaises(SourceNotConfigured):
-            RealSource().fetch()
+            RealSource(get=lambda u: "<html></html>", delay=0).fetch()
 
 
 class MainTests(unittest.TestCase):
@@ -80,8 +82,17 @@ class MainTests(unittest.TestCase):
             main(["--out", d, "--source", "mock"])
             path = os.path.join(d, "rates.json")
             before = open(path, encoding="utf-8").read()
-            self.assertEqual(main(["--out", d, "--source", "real"]), 1)
+            with mock.patch("collector.sources._http_get", side_effect=OSError("offline")), \
+                    mock.patch("collector.sources.time.sleep"):
+                self.assertEqual(main(["--out", d, "--source", "real"]), 1)
             self.assertEqual(open(path, encoding="utf-8").read(), before)
+
+
+    def test_real_data_accepted_after_sample(self):
+        from collector.builder import build_payload, validate
+        mock_old = build_payload({"markets": MockSource(NOW).fetch()["markets"], "is_sample": True})
+        new = build_payload({"markets": {m: {"rates": [{"code": "TRY", "buy": 1.31, "sell": 1.32}]} for m in ("kabul", "herat", "dab")}})
+        validate(new, mock_old)  # نباید خطا بدهد
 
 
 if __name__ == "__main__":
