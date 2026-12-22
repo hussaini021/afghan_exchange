@@ -1,4 +1,27 @@
-__pycache__/
-*.pyc
-.venv/
+# Secrets and local machine configuration
 .env
+.env.*
+.dev.vars
+local.properties
+*.keystore
+*.jks
+keystore.properties
+google-services.json
+
+# Gradle / Android build output
+.gradle/
+**/build/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+
+# Node / Cloudflare
+node_modules/
+.wrangler/
+
+# Python
+__pycache__/
+.venv/
+*.py[cod]
