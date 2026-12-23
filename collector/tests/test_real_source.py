@@ -12,7 +12,7 @@ DAB = """<table><tr><th>ارزها</th><th>فروش نقده</th><th>خرید ن
 <tr><td>دالرامریکایی</td><td>67.5408</td><td>67.3408</td><td>67.4908</td><td>67.3908</td></tr>
 <tr><td>روپیه پاکستانی</td><td>0.2399</td><td>0.2319</td><td>0.2369</td><td>0.2349</td></tr></table>"""
 
-KABUL = """<p>آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل</p><table>
+KABUL = """<h1>نرخ اسعار امروز کابل — چهارشنبه ۲ جدی ۱۴۰۵</h1><p>آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵</p><table>
 <tr><th>ارز</th><th>خرید</th><th>فروش</th><th>تغییر</th><th>ساعت</th></tr>
 <tr><td>دالر آمریکا</td><td>67.45</td><td>67.50</td><td>0.22%</td><td>14:36</td></tr>
 <tr><td>یورو</td><td>72.20</td><td>72.40</td><td>0%</td><td>11:47</td></tr>
@@ -89,11 +89,26 @@ class RealSourceTests(unittest.TestCase):
         self.assertEqual(silver["items"][2]["price_afn"], 84.35)
         self.assertEqual(silver["updated_at"], "2026-12-21T17:03:00+04:30")
 
-    def test_alanchand_source_update_time(self):
+    def test_alanchand_source_update_time_uses_date_next_to_update_not_today_heading(self):
+        # Page heading says 2 Jadi, but the quote timestamp explicitly says 1 Jadi.
         stamp = parse_alanchand_update_timestamp(
-            KABUL, now=datetime(2026, 12, 22, 18, 0, tzinfo=timezone.utc)
+            KABUL, now=datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
         )
         self.assertEqual(stamp, "2026-12-22T14:36:00+04:30")
+
+    def test_alanchand_timestamp_without_attached_date_is_not_assumed_to_be_today(self):
+        page = "<p>آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل</p>"
+        self.assertIsNone(parse_alanchand_update_timestamp(
+            page, now=datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
+        ))
+
+    def test_old_kabul_quote_is_marked_stale_using_actual_publication_date(self):
+        source = RealSource(get=lambda url: KABUL, delay=0, retries=1)
+        source.now = datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
+        result = source._fresh_market("Alanchand Kabul", ALANCHAND_KABUL_URL,
+                                      parse_alanchand_kabul, None, "kabul")
+        self.assertEqual(result["source_updated_at"], "2026-12-22T14:36:00+04:30")
+        self.assertEqual(result["source_status"], "stale")
 
     def test_persian_number_parsing(self):
         self.assertAlmostEqual(_num("۷٬۶۸۰٫۰۹"), 7680.09)
