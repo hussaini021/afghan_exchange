@@ -108,6 +108,20 @@ class RealSourceTests(unittest.TestCase):
         )
         self.assertEqual(stamp, "2026-12-22T14:36:00+04:30")
 
+    def test_alanchand_row_date_without_heading_year_uses_current_kabul_year(self):
+        page = KABUL.replace(
+            "۱۴۰۵</h1>", "</h1>"
+        ).replace(
+            "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
+            "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل",
+        ).replace(
+            "<td>14:36</td>", "<td>۱۴:۳۶۱ جدی</td>", 1
+        )
+        stamp = parse_alanchand_update_timestamp(
+            page, now=datetime(2026, 12, 23, 11, 30, tzinfo=timezone.utc)
+        )
+        self.assertEqual(stamp, "2026-12-22T14:36:00+04:30")
+
     def test_alanchand_timestamp_without_attached_date_is_not_assumed_to_be_today(self):
         page = "<p>آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل</p>"
         self.assertIsNone(parse_alanchand_update_timestamp(
