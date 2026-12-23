@@ -219,6 +219,55 @@ def _solar_date_from_match(match, current_solar):
     return _jalali_to_gregorian(year, month, day)
 
 
+class _VisibleBlocks(HTMLParser):
+    """Extract visible text blocks while keeping paragraphs/table rows separate."""
+    BLOCK_TAGS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "li", "section", "article", "br"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks = []
+        self.current = []
+
+    def _flush(self):
+        value = _clean(" ".join(self.current))
+        if value:
+            self.blocks.append(value)
+        self.current = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.BLOCK_TAGS:
+            self._flush()
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCK_TAGS:
+            self._flush()
+
+    def handle_data(self, data):
+        if data and data.strip():
+            self.current.append(data)
+
+    def result(self):
+        self._flush()
+        return self.blocks
+
+
+def _visible_text_blocks(page):
+    parser = _VisibleBlocks()
+    parser.feed(_strip_non_visible_html(page))
+    return parser.result()
+
+
+def _solar_date_from_match(match, current_solar):
+    day = int(match.group(1))
+    month = _AFGHAN_SOLAR_MONTHS[match.group(2)]
+    year_text = match.group(3) if match.lastindex and match.lastindex >= 3 else None
+    current_year, current_month, current_day = current_solar
+    year = int(year_text) if year_text else current_year
+    if not year_text and (month, day) > (current_month, current_day):
+        year -= 1
+    return _jalali_to_gregorian(year, month, day)
+
+
 def _parse_alanchand_timestamp(page, now=None):
     """Extract visible quote time and publication date; never read hidden JavaScript."""
     visible_html = _strip_non_visible_html(page)
