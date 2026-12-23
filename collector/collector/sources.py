@@ -269,7 +269,7 @@ def _solar_date_from_match(match, current_solar):
 
 
 def _parse_alanchand_timestamp(page, now=None):
-    """Extract visible quote time and publication date; never read hidden JavaScript."""
+    """Extract visible update time; only USD's own row decides quote date."""
     visible_html = _strip_non_visible_html(page)
     blocks = _visible_text_blocks(visible_html)
     text = _clean(" ".join(blocks)).translate(_DIGITS)
@@ -288,30 +288,13 @@ def _parse_alanchand_timestamp(page, now=None):
     time_match = re.search(r"(?:ساعت\s*)?(\d{1,2})\s*:\s*(\d{2})", segment)
     if not time_match:
         return None
-    hour, minute = time_match.group(1), time_match.group(2)
-    after_time = segment[time_match.end():]
+    update_hour, update_minute = time_match.group(1), time_match.group(2)
 
-    # Prefer a date explicitly attached to the visible update line.
-    solar = re.search(
-        r"(?<![0-9])(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)(?:\s*(\d{4}))?",
-        after_time, re.IGNORECASE,
-    )
-    if solar:
-        try:
-            gd = _solar_date_from_match(solar, current_solar)
-            return _kabul_timestamp(hour, minute, now, date_parts=(gd.year, gd.month, gd.day))
-        except (KeyError, TypeError, ValueError):
-            pass
-    greg = re.search(r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", after_time, re.IGNORECASE)
-    if greg and _MONTHS.get(greg.group(2).lower()):
-        return _kabul_timestamp(
-            hour, minute, now,
-            date_parts=(int(greg.group(3)), _MONTHS[greg.group(2).lower()], int(greg.group(1))),
-        )
-
-    # Older quotes carry their day below the time in the USD table row.
+    # Do not scan the text after the update time: it can contain other currencies'
+    # date labels. Only the USD row is allowed to determine whether this quote is old.
     rows = _Rows()
     rows.feed(visible_html)
+    current_year, current_month, current_day = current_solar
     usd_row_time = None
     for row in rows.rows:
         if not row:
@@ -323,6 +306,7 @@ def _parse_alanchand_timestamp(page, now=None):
         )
         if not is_usd:
             continue
+
         row_text = _clean(" ".join(row)).translate(_DIGITS)
         row_time = re.search(r"(\d{1,2})\s*:\s*(\d{2})", row_text)
         if not row_time:
@@ -342,8 +326,8 @@ def _parse_alanchand_timestamp(page, now=None):
                 return None
         break
 
-    # Alanchand says a rate without a day label below its time was updated today.
-    # Use the visible heading date only after confirming the USD row has no old-day label.
+    # No previous-day marker under USD means Alanchand's explicit "today" heading
+    # applies to that USD quote. Dates in EUR/PKR/other rows are deliberately ignored.
     headline = re.search(
         r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
         text, re.IGNORECASE,
