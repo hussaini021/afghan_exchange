@@ -179,7 +179,7 @@ https://hussaini021.github.io/afghan_exchange/rates.json
 7. sync دستی force=true است؛ فاصله زمانی عادی و ETag را دور می‌زند.
 
 آستانه‌های فعلی Repository:
-- Kabul: ۴۵ دقیقه.
+- Kabul: ۲۴ ساعت.
 - Gold: ۹۰ دقیقه.
 - Silver: ۹۰ دقیقه.
 - تلاش مستقیم عادی: ۳۰ دقیقه.
