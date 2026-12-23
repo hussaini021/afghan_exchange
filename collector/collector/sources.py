@@ -158,9 +158,11 @@ def _parse_alanchand_timestamp(page, now=None):
     text = _clean(re.sub(r"<[^>]+>", " ", page)).translate(_DIGITS)
     text = re.sub(r"\s+", " ", text)
     update = re.search(r"آخرین\s*به\s*روزرسانی|last\s+updated|last\s+update", text, re.IGNORECASE)
+    update_time_match = None
     if update:
         segment = text[update.start():update.start() + 700]
         time_match = re.search(r"(?:ساعت\s*)?(\d{1,2})\s*:\s*(\d{2})", segment)
+        update_time_match = time_match
         if time_match:
             after_time = segment[time_match.end():]
             solar = re.search(
@@ -224,7 +226,7 @@ def _parse_alanchand_timestamp(page, now=None):
         r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
         text, re.IGNORECASE,
     )
-    if headline_date:
+    if headline_date and update_time_match:
         try:
             gd = _jalali_to_gregorian(
                 int(headline_date.group(3)),
@@ -232,7 +234,7 @@ def _parse_alanchand_timestamp(page, now=None):
                 int(headline_date.group(1)),
             )
             stamp = _kabul_timestamp(
-                time_match.group(1), time_match.group(2), now,
+                update_time_match.group(1), update_time_match.group(2), now,
                 date_parts=(gd.year, gd.month, gd.day),
             )
             if stamp:
