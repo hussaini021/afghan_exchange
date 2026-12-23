@@ -264,6 +264,39 @@ def parse_alanchand_update_timestamp(page, now=None):
     return _parse_alanchand_timestamp(page, now)
 
 
+def _parse_page_timestamp(page, now=None):
+    text = _clean(re.sub(r"<[^>]+>", " ", page)).translate(_DIGITS)
+    text = re.sub(r"\s+", " ", text)
+    full = re.search(
+        r"(?:آخرین\s*به\s*روزرسانی\s*:?\s*)?[^,]{0,40},?\s*(\d{1,2})\s+([A-Za-zآ-ی]+)\s+(\d{4})\s*,?\s*"
+        r"(\d{1,2})\s*:\s*(\d{2})\s*(قبل\s*از\s*ظهر|قبل\s*ازظهر|بعد\s*از\s*ظهر|بعد\s*ازظهر|صبح|شب|AM|PM)",
+        text, re.IGNORECASE,
+    )
+    if full:
+        month = _MONTHS.get(full.group(2).lower())
+        if month:
+            marker = re.sub(r"\s+", "", full.group(6))
+            return _kabul_timestamp(full.group(4), full.group(5), now, marker,
+                                    (int(full.group(3)), month, int(full.group(1))))
+    time_match = re.search(
+        r"آخرین\s*به\s*روزرسانی\s*:?\s*.*?ساعت\s*(\d{1,2})\s*:\s*(\d{2})"
+        r"(?:\s*(قبل\s*از\s*ظهر|قبل\s*ازظهر|بعد\s*از\s*ظهر|بعد\s*ازظهر|صبح|شب|AM|PM))?",
+        text, re.IGNORECASE,
+    )
+    if time_match:
+        return _kabul_timestamp(time_match.group(1), time_match.group(2), now, time_match.group(3))
+    # ExchangeRates247 commonly presents: "last update ..., 11:18 PM".
+    time_match = re.search(
+        r"آخرین\s*به\s*روزرسانی.*?(\d{1,2})\s*:\s*(\d{2})\s*"
+        r"(قبل\s*از\s*ظهر|قبل\s*ازظهر|بعد\s*از\s*ظهر|بعد\s*ازظهر|صبح|شب|AM|PM)",
+        text, re.IGNORECASE,
+    )
+    if time_match:
+        marker = re.sub(r"\s+", "", time_match.group(3))
+        return _kabul_timestamp(time_match.group(1), time_match.group(2), now, marker)
+    return None
+
+
 class _Rows(HTMLParser):
     """جمع‌آوری سلول‌های جدول، همراه متن لینک‌ها و spanها."""
     def __init__(self):
