@@ -136,114 +136,86 @@ def _jalali_to_gregorian(year, month, day):
     return date(gy, gm, gd)
 
 
-def _parse_alanchand_timestamp(page, now=None):
-    """Read the actual quote date, not the separate page-heading date.
+def _current_afghan_solar_date(now=None):
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    local_date = current.astimezone(ZoneInfo("Asia/Kabul")).date()
+    for year in range(local_date.year - 622, local_date.year - 620):
+        for month in range(1, 13):
+            month_days = 31 if month <= 6 else (30 if month <= 11 else 29)
+            for day in range(1, month_days + 1):
+                try:
+                    if _jalali_to_gregorian(year, month, day) == local_date:
+                        return year, month, day
+                except ValueError:
+                    pass
+    return None
 
-    The full publication date is preferred. If an HTML variant omits it from
-    the update line, the USD table row may carry it next to the quote time.
-    Never assume a quote is from the page-heading date without a row timestamp.
-    """
+
+def _parse_alanchand_timestamp(page, now=None):
+    """Extract the quote's own publication date, not the page's today heading."""
     text = _clean(re.sub(r"<[^>]+>", " ", page)).translate(_DIGITS)
     text = re.sub(r"\s+", " ", text)
     update = re.search(r"آخرین\s*به\s*روزرسانی|last\s+updated|last\s+update", text, re.IGNORECASE)
     if update:
-        segment = text[update.start():update.start() + 500]
+        segment = text[update.start():update.start() + 700]
         time_match = re.search(r"(?:ساعت\s*)?(\d{1,2})\s*:\s*(\d{2})", segment)
         if time_match:
             after_time = segment[time_match.end():]
-            solar_date = re.search(
+            solar = re.search(
                 r"(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
                 after_time, re.IGNORECASE,
             )
-            if solar_date:
+            if solar:
                 try:
-                    gregorian = _jalali_to_gregorian(
-                        int(solar_date.group(3)),
-                        _AFGHAN_SOLAR_MONTHS[solar_date.group(2)],
-                        int(solar_date.group(1)),
-                    )
-                    return _kabul_timestamp(
-                        time_match.group(1), time_match.group(2), now,
-                        date_parts=(gregorian.year, gregorian.month, gregorian.day),
-                    )
+                    gd = _jalali_to_gregorian(int(solar.group(3)), _AFGHAN_SOLAR_MONTHS[solar.group(2)], int(solar.group(1)))
+                    return _kabul_timestamp(time_match.group(1), time_match.group(2), now,
+                                            date_parts=(gd.year, gd.month, gd.day))
                 except (KeyError, TypeError, ValueError):
                     pass
-            gregorian_date = re.search(
-                r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", after_time, re.IGNORECASE
-            )
-            if gregorian_date:
-                month = _MONTHS.get(gregorian_date.group(2).lower())
-                if month:
-                    return _kabul_timestamp(
-                        time_match.group(1), time_match.group(2), now,
-                        date_parts=(int(gregorian_date.group(3)), month, int(gregorian_date.group(1))),
-                    )
+            greg = re.search(r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", after_time, re.IGNORECASE)
+            if greg and _MONTHS.get(greg.group(2).lower()):
+                return _kabul_timestamp(time_match.group(1), time_match.group(2), now,
+                    date_parts=(int(greg.group(3)), _MONTHS[greg.group(2).lower()], int(greg.group(1))))
 
-            # Current Alanchand layout publishes a dated "نرخ اسعار امروز" headline,
-            # while the "آخرین به‌روزرسانی" line contains only the quote time.
-            # In this specific layout it is safe to combine that time with the
-            # explicit solar date in the rate-table headline.
-            headline_date = re.search(
-                r"نرخ\\s*اسعار\\s*امروز.*?(\\d{1,2})\\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\\s*(\\d{4})",
-                text, re.IGNORECASE,
-            )
-            if headline_date:
-                try:
-                    gregorian = _jalali_to_gregorian(
-                        int(headline_date.group(3)),
-                        _AFGHAN_SOLAR_MONTHS[headline_date.group(2)],
-                        int(headline_date.group(1)),
-                    )
-                    stamp = _kabul_timestamp(
-                        time_match.group(1), time_match.group(2), now,
-                        date_parts=(gregorian.year, gregorian.month, gregorian.day),
-                    )
-                    if stamp:
-                        parsed_utc = datetime.fromisoformat(stamp).astimezone(timezone.utc)
-                        current_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-                        if parsed_utc <= current_utc + timedelta(minutes=5):
-                            return stamp
-                except (KeyError, TypeError, ValueError):
-                    pass
-
-
-    # Fallback: some HTML variants put e.g. "14:36 1 جدی" in the USD row's last cell.
-    # The headline supplies only the solar year; the day/month must come from the USD row.
-    headline = re.search(
-        r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
-        text, re.IGNORECASE,
-    )
-    if headline:
+    # Some page variants expose the quote date only inside the USD table row.
+    rows = _Rows()
+    rows.feed(page)
+    current_solar = _current_afghan_solar_date(now)
+    if not current_solar:
+        return None
+    current_year, current_month, current_day = current_solar
+    for row in rows.rows:
+        if len(row) < 3:
+            continue
+        label = _normal_label(row[0])
+        is_usd = any(code == "USD" and _normal_label(name) in label
+                     for name, (code, _scale) in ALANCHAND_NAMES.items())
+        if not is_usd:
+            continue
+        row_text = _clean(" ".join(row)).translate(_DIGITS)
+        time_match = re.search(r"(\d{1,2})\s*:\s*(\d{2})", row_text)
+        if not time_match:
+            continue
+        after_time = row_text[time_match.end():]
+        solar = re.search(
+            r"(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)(?:\s*(\d{4}))?",
+            after_time, re.IGNORECASE,
+        )
+        if not solar:
+            continue
+        quote_day = int(solar.group(1))
+        quote_month = _AFGHAN_SOLAR_MONTHS[solar.group(2)]
+        quote_year = int(solar.group(3)) if solar.group(3) else current_year
+        if not solar.group(3) and (quote_month, quote_day) > (current_month, current_day):
+            quote_year -= 1
         try:
-            title_day = int(headline.group(1))
-            title_month = _AFGHAN_SOLAR_MONTHS[headline.group(2)]
-            year = int(headline.group(3))
-            rows = _Rows()
-            rows.feed(page)
-            for row in rows.rows:
-                if len(row) < 5 or "دالرآمریکا" not in _normal_label(row[0]):
-                    continue
-                cell = _clean(row[-1]).translate(_DIGITS)
-                row_time = re.search(
-                    r"(\d{1,2})\s*:\s*(\d{2})\s*(\d{1,2})\s*"
-                    r"(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)",
-                    cell, re.IGNORECASE,
-                )
-                if not row_time:
-                    continue
-                quote_day = int(row_time.group(3))
-                quote_month = _AFGHAN_SOLAR_MONTHS[row_time.group(4)]
-                quote_year = year - 1 if (
-                    quote_month > title_month or
-                    (quote_month == title_month and quote_day > title_day)
-                ) else year
-                gregorian = _jalali_to_gregorian(quote_year, quote_month, quote_day)
-                return _kabul_timestamp(
-                    row_time.group(1), row_time.group(2), now,
-                    date_parts=(gregorian.year, gregorian.month, gregorian.day),
-                )
+            gd = _jalali_to_gregorian(quote_year, quote_month, quote_day)
+            return _kabul_timestamp(time_match.group(1), time_match.group(2), now,
+                                    date_parts=(gd.year, gd.month, gd.day))
         except (KeyError, TypeError, ValueError):
-            pass
+            continue
     return None
 
 
