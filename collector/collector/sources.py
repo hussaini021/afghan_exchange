@@ -20,7 +20,7 @@ SARAFI = "https://sarafi.af/fa/exchange-rates/{market}/{code}-AFN"
 SARAFI_CODES = ["USD", "EUR", "GBP", "PKR", "AED", "SAR", "INR", "TRY"]
 PER_THOUSAND = {"PKR", "INR", "JPY"}
 MAX_SOURCE_AGE_HOURS = 72
-MAX_KABUL_SOURCE_AGE_HOURS = 2
+MAX_KABUL_SOURCE_AGE_HOURS = 24
 
 # جدول عمومی کابل (۲۱ ارز). ضرایب: کلدار/روپیه/ین برای هزار و تومان برای یک میلیون.
 ALANCHAND_NAMES = {
