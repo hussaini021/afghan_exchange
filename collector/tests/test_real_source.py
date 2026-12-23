@@ -128,12 +128,13 @@ class RealSourceTests(unittest.TestCase):
             page, now=datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
         ))
 
-    def test_alanchand_current_page_layout_uses_usd_row_publication_date(self):
-        # The title says 2 Jadi 1405; the USD quote row explicitly carries 2 Jadi.
+    def test_alanchand_current_page_layout_uses_headline_date_when_usd_row_has_time_only(self):
+        # The live layout puts 2 Jadi 1405 in the page title, but only the time
+        # beside "آخرین update" and in the USD row.
         page = KABUL.replace(
             "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
             "آخرین به‌روزرسانی: ساعت ۱۴:۰۴ به وقت کابل",
-        ).replace("<td>14:36</td>", "<td>14:04 2 جدی</td>", 1)
+        ).replace("<td>14:36</td>", "<td>14:04</td>", 1)
         stamp = parse_alanchand_update_timestamp(
             page, now=datetime(2026, 12, 23, 11, 24, tzinfo=timezone.utc)
         )
@@ -143,7 +144,7 @@ class RealSourceTests(unittest.TestCase):
         page = KABUL.replace(
             "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
             "آخرین به‌روزرسانی: ساعت ۱۴:۰۴ به وقت کابل",
-        ).replace("<td>14:36</td>", "<td>14:04 2 جدی</td>", 1)
+        ).replace("<td>14:36</td>", "<td>14:04</td>", 1)
         source = RealSource(get=lambda url: page, delay=0, retries=1)
         source.now = datetime(2026, 12, 23, 11, 24, tzinfo=timezone.utc)
         result = source._fresh_market(
