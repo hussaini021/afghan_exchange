@@ -45,12 +45,6 @@ jobs:
         working-directory: collector
         run: python -m unittest discover -s tests -v
 
-      - name: Collect public webpage rates (no paid API)
-        working-directory: collector
-        env:
-          RATE_SOURCE: ${{ vars.RATE_SOURCE || 'real' }}
-        run: python -m collector.main --out public
-
       - name: Restore latest published rates as fallback cache
         env:
           PUBLISHED_RATES_URL: https://hussaini021.github.io/afghan_exchange/rates.json
@@ -66,6 +60,12 @@ jobs:
             rm -f collector/public/rates.json.download
             echo "::warning::Could not restore the previous Pages cache; the checked-in fallback file will be used."
           fi
+
+      - name: Collect public webpage rates (no paid API)
+        working-directory: collector
+        env:
+          RATE_SOURCE: ${{ vars.RATE_SOURCE || 'real' }}
+        run: python -m collector.main --out public
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
