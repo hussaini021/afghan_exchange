@@ -220,6 +220,33 @@ def _parse_alanchand_timestamp(page, now=None):
         except (KeyError, TypeError, ValueError):
             continue
 
+
+    # Current public page layout: update line carries the quote time, while
+    # the page title carries the explicit Afghan solar date. Prefer any date
+    # attached to the USD row above; use this fallback only when that was absent.
+    headline_date = re.search(
+        r"نرخ\\s*اسعار\\s*امروز.*?(\\d{1,2})\\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\\s*(\\d{4})",
+        text, re.IGNORECASE,
+    )
+    if headline_date and update_time_match:
+        try:
+            gd = _jalali_to_gregorian(
+                int(headline_date.group(3)),
+                _AFGHAN_SOLAR_MONTHS[headline_date.group(2)],
+                int(headline_date.group(1)),
+            )
+            stamp = _kabul_timestamp(
+                update_time_match.group(1), update_time_match.group(2), now,
+                date_parts=(gd.year, gd.month, gd.day),
+            )
+            if stamp:
+                stamp_utc = datetime.fromisoformat(stamp).astimezone(timezone.utc)
+                current_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+                if stamp_utc <= current_utc + timedelta(minutes=5):
+                    return stamp
+        except (KeyError, TypeError, ValueError):
+            pass
+
     return None
 
 
