@@ -5,7 +5,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from html.parser import HTMLParser
 from zoneinfo import ZoneInfo
 
@@ -20,6 +20,7 @@ SARAFI = "https://sarafi.af/fa/exchange-rates/{market}/{code}-AFN"
 SARAFI_CODES = ["USD", "EUR", "GBP", "PKR", "AED", "SAR", "INR", "TRY"]
 PER_THOUSAND = {"PKR", "INR", "JPY"}
 MAX_SOURCE_AGE_HOURS = 72
+MAX_KABUL_SOURCE_AGE_HOURS = 24
 
 # جدول عمومی کابل (۲۱ ارز). ضرایب: کلدار/روپیه/ین برای هزار و تومان برای یک میلیون.
 ALANCHAND_NAMES = {
@@ -51,6 +52,10 @@ _MONTHS = {
     "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
     "جنوری": 1, "فبروری": 2, "مارچ": 3, "اپریل": 4, "می": 5, "جون": 6,
     "جولای": 7, "اگست": 8, "سپتامبر": 9, "اکتوبر": 10, "نوامبر": 11, "دسامبر": 12,
+}
+_AFGHAN_SOLAR_MONTHS = {
+    "حمل": 1, "ثور": 2, "جوزا": 3, "سرطان": 4, "اسد": 5, "سنبله": 6,
+    "میزان": 7, "عقرب": 8, "قوس": 9, "جدی": 10, "دلو": 11, "حوت": 12,
 }
 
 
@@ -103,6 +108,63 @@ def _kabul_timestamp(hour, minute, now=None, meridiem=None, date_parts=None):
     return stamp.isoformat(timespec="seconds")
 
 
+def _jalali_to_gregorian(year, month, day):
+    """Convert an Afghan solar (Jalali) date to Gregorian using integer arithmetic."""
+    jy = int(year) + 1595
+    jm, jd = int(month), int(day)
+    days = -355668 + (365 * jy) + ((jy // 33) * 8) + (((jy % 33) + 3) // 4) + jd
+    days += (jm - 1) * 31 if jm <= 6 else ((jm - 7) * 30) + 186
+    gy = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        gy += 100 * ((days - 1) // 36524)
+        days = (days - 1) % 36524
+        if days >= 365:
+            days += 1
+    gy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gy += (days - 1) // 365
+        days = (days - 1) % 365
+    gd = days + 1
+    leap = (gy % 4 == 0 and gy % 100 != 0) or gy % 400 == 0
+    month_days = [0, 31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    gm = 1
+    while gm <= 12 and gd > month_days[gm]:
+        gd -= month_days[gm]
+        gm += 1
+    return date(gy, gm, gd)
+
+
+def _parse_alanchand_timestamp(page, now=None):
+    """Read the date attached to Alanchand's update time, never the page title date.
+
+    The page title says what day it is today, while the update line can refer to
+    yesterday's last market quote. Combining today's title date with yesterday's
+    time made old exchange rates appear to have been published today.
+    """
+    text = _clean(re.sub(r"<[^>]+>", " ", page)).translate(_DIGITS)
+    text = re.sub(r"\s+", " ", text)
+    pattern = (
+        r"آخرین\s*به\s*روزرسانی\s*:?\s*.*?ساعت\s*(\d{1,2})\s*:\s*(\d{2})"
+        r".*?به\s*وقت\s*کابل\s*[,،]?\s*[^0-9]{0,40}?(\d{1,2})\s*"
+        r"(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})"
+    )
+    match = re.search(pattern, text, re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        hour, minute = int(match.group(1)), int(match.group(2))
+        day = int(match.group(3))
+        month = _AFGHAN_SOLAR_MONTHS[match.group(4)]
+        year = int(match.group(5))
+        gregorian = _jalali_to_gregorian(year, month, day)
+        return _kabul_timestamp(hour, minute, now,
+                                date_parts=(gregorian.year, gregorian.month, gregorian.day))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _parse_page_timestamp(page, now=None):
     text = _clean(re.sub(r"<[^>]+>", " ", page)).translate(_DIGITS)
     text = re.sub(r"\s+", " ", text)
@@ -124,7 +186,6 @@ def _parse_page_timestamp(page, now=None):
     )
     if time_match:
         return _kabul_timestamp(time_match.group(1), time_match.group(2), now, time_match.group(3))
-    # قالب ExchangeRates247 معمولاً «...، 11:18 بعدازظهر» دارد.
     time_match = re.search(
         r"آخرین\s*به\s*روزرسانی.*?(\d{1,2})\s*:\s*(\d{2})\s*"
         r"(قبل\s*از\s*ظهر|قبل\s*ازظهر|بعد\s*از\s*ظهر|بعد\s*ازظهر|صبح|شب|AM|PM)",
@@ -137,7 +198,8 @@ def _parse_page_timestamp(page, now=None):
 
 
 def parse_alanchand_update_timestamp(page, now=None):
-    return _parse_page_timestamp(page, now)
+    # Alanchand's date is placed beside its update time; do not infer it from the headline.
+    return _parse_alanchand_timestamp(page, now)
 
 
 class _Rows(HTMLParser):
@@ -416,8 +478,18 @@ class RealSource:
                       "source_status": "partial" if held else "live"}
             if market == "kabul":
                 source_time = parse_alanchand_update_timestamp(page, self.now)
-                if source_time:
-                    result["source_updated_at"] = source_time
+                if not source_time:
+                    raise SourceNotConfigured("تاریخ و ساعت واقعی کنار آخرین به‌روزرسانی کابل پیدا نشد")
+                parsed_time = datetime.fromisoformat(source_time).astimezone(timezone.utc)
+                age_seconds = (self.now - parsed_time).total_seconds()
+                if age_seconds < -300:
+                    raise SourceNotConfigured("زمان اعلام‌شده نرخ کابل در آینده قرار دارد")
+                result["source_updated_at"] = source_time
+                if age_seconds > MAX_KABUL_SOURCE_AGE_HOURS * 3600:
+                    result["source_status"] = "stale"
+                    result["last_error"] = (
+                        f"آخرین نرخ کابل بیش از {MAX_KABUL_SOURCE_AGE_HOURS} ساعت پیش منتشر شده است"
+                    )
             if held:
                 result["held_previous_codes"] = held
             return result
