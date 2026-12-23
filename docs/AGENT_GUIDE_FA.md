@@ -49,8 +49,8 @@ Workflow در .github/workflows/rates.yml قرار دارد و در مخزن ف�
 2. آماده‌کردن Python 3.12.
 3. اجرای تست آفلاین: python -m unittest discover -s tests -v
 4. اجرای Collector: python -m collector.main --out public با RATE_SOURCE=real (پیش‌فرض Workflow).
-5. اگر فایل rates.json تغییر کرده باشد، commit/push به main.
-6. انتشار پوشه collector/public در GitHub Pages.
+5. پیش از دریافت نرخ، آخرین rates.json منتشرشده از GitHub Pages به collector/public/rates.json بازیابی می‌شود تا cache معتبر قبلی بین اجراها حفظ شود.
+6. Collector داده تازه را با cache قبلی merge می‌کند؛ سپس پوشه collector/public مستقیماً به GitHub Pages deploy می‌شود. اجرای زمان‌بندی‌شده نباید برای هر نرخ یک Commit به main بسازد.
 
 GitHub زمان اجرای دقیق را تضمین نمی‌کند. ممکن است schedule با بار زیاد با تأخیر اجرا شود یا اجرا حذف شود. Workflow باید روی شاخه پیش‌فرض موجود و فعال باشد. مخزن عمومی پس از ۶۰ روز بی‌فعالیتی ممکن است schedule را خودکار غیرفعال کند. اگر manual اجرا می‌شود اما schedule متوقف است، وضعیت workflow، شاخه پیش‌فرض، فعالیت مخزن و actor مرتبط با زمان‌بندی را بررسی کن.
 
