@@ -219,31 +219,7 @@ def _parse_alanchand_timestamp(page, now=None):
                                     date_parts=(gd.year, gd.month, gd.day))
         except (KeyError, TypeError, ValueError):
             continue
-    # Current Alanchand layout places the quote time beside "آخرین به‌روزرسانی"
-    # but keeps the date in the dated "نرخ اسعار امروز" heading.
-    # Combine them only when both explicit markers exist on the same page.
-    headline_date = re.search(
-        r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
-        text, re.IGNORECASE,
-    )
-    if headline_date and update_time_match:
-        try:
-            gd = _jalali_to_gregorian(
-                int(headline_date.group(3)),
-                _AFGHAN_SOLAR_MONTHS[headline_date.group(2)],
-                int(headline_date.group(1)),
-            )
-            stamp = _kabul_timestamp(
-                update_time_match.group(1), update_time_match.group(2), now,
-                date_parts=(gd.year, gd.month, gd.day),
-            )
-            if stamp:
-                stamp_utc = datetime.fromisoformat(stamp).astimezone(timezone.utc)
-                current_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
-                if stamp_utc <= current_utc + timedelta(minutes=5):
-                    return stamp
-        except (KeyError, TypeError, ValueError):
-            pass
+
     return None
 
 
@@ -562,7 +538,17 @@ class RealSource:
             if market == "kabul":
                 source_time = parse_alanchand_update_timestamp(page, self.now)
                 if not source_time:
-                    raise SourceNotConfigured("تاریخ و ساعت واقعی کنار آخرین به‌روزرسانی کابل پیدا نشد")
+                    debug_rows = _Rows()
+                    debug_rows.feed(page)
+                    candidates = [
+                        row[:6] for row in debug_rows.rows
+                        if row and ("دالر" in _normal_label(row[0]) or "دلار" in _normal_label(row[0]))
+                    ]
+                    plain = _clean(re.sub(r"<[^>]+>", " ", page))
+                    update_match = re.search(r"آخرین\\s*به\\s*روزرسانی|last\\s+updated|last\\s+update", plain, re.IGNORECASE)
+                    excerpt = plain[update_match.start():update_match.start() + 180] if update_match else plain[:180]
+                    print(f"DEBUG ALANCHAND: rows={len(debug_rows.rows)} usd_candidates={candidates[:2]!r} update_excerpt={excerpt!r}")
+                    raise SourceNotConfigured("تاریخ واقعی نرخ کابل از خط به‌روزرسانی یا سلول زمان سطر دالر پیدا نشد")
                 parsed_time = datetime.fromisoformat(source_time).astimezone(timezone.utc)
                 age_seconds = (self.now - parsed_time).total_seconds()
                 if age_seconds < -300:
