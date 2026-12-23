@@ -50,7 +50,9 @@ https://hussaini021.github.io/afghan_exchange/rates.json
 ## مستندات
 
 - راهنمای فنی ایجنت‌ها: docs/AGENT_GUIDE_FA.md
+- پرامپت شروع گفتگوی ایجنت: PROJECT_PROMPT_FA.md
 - قرارداد JSON: docs/API_CONTRACT.md
+- نقشه راه: docs/ROADMAP.md
 - راهنمای Collector: collector/README.md
 
 ## نکته‌های مهم
