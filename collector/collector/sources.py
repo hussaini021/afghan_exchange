@@ -269,7 +269,7 @@ def _solar_date_from_match(match, current_solar):
 
 
 def _parse_alanchand_timestamp(page, now=None):
-    """Extract visible update time; only USD's own row decides quote date."""
+    """Extract visible update time; only the USD row or update block decides date."""
     visible_html = _strip_non_visible_html(page)
     blocks = _visible_text_blocks(visible_html)
     text = _clean(" ".join(blocks)).translate(_DIGITS)
@@ -288,13 +288,12 @@ def _parse_alanchand_timestamp(page, now=None):
     time_match = re.search(r"(?:ساعت\s*)?(\d{1,2})\s*:\s*(\d{2})", segment)
     if not time_match:
         return None
-    update_hour, update_minute = time_match.group(1), time_match.group(2)
+    hour, minute = time_match.group(1), time_match.group(2)
+    after_update_time = segment[time_match.end():]
 
-    # Do not scan the text after the update time: it can contain other currencies'
-    # date labels. Only the USD row is allowed to determine whether this quote is old.
+    # Older quotes carry their day below the time in the USD table row.
     rows = _Rows()
     rows.feed(visible_html)
-    current_year, current_month, current_day = current_solar
     usd_row_time = None
     for row in rows.rows:
         if not row:
@@ -306,7 +305,6 @@ def _parse_alanchand_timestamp(page, now=None):
         )
         if not is_usd:
             continue
-
         row_text = _clean(" ".join(row)).translate(_DIGITS)
         row_time = re.search(r"(\d{1,2})\s*:\s*(\d{2})", row_text)
         if not row_time:
@@ -326,8 +324,21 @@ def _parse_alanchand_timestamp(page, now=None):
                 return None
         break
 
-    # No previous-day marker under USD means Alanchand's explicit "today" heading
-    # applies to that USD quote. Dates in EUR/PKR/other rows are deliberately ignored.
+    # Some page versions put the publication day directly beside the visible update time.
+    # Parse only this block; never search into EUR/PKR/other rows.
+    attached_solar = re.search(
+        r"(?<![0-9])(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)(?:\s*(\d{4}))?",
+        after_update_time[:100], re.IGNORECASE,
+    )
+    if attached_solar:
+        try:
+            gd = _solar_date_from_match(attached_solar, current_solar)
+            return _kabul_timestamp(hour, minute, now, date_parts=(gd.year, gd.month, gd.day))
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    # No previous-day marker under USD or in the explicit update block means
+    # the page's own today heading applies. Dates in other currency rows are ignored.
     headline = re.search(
         r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
         text, re.IGNORECASE,
