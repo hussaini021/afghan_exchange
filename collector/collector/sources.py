@@ -20,7 +20,7 @@ SARAFI = "https://sarafi.af/fa/exchange-rates/{market}/{code}-AFN"
 SARAFI_CODES = ["USD", "EUR", "GBP", "PKR", "AED", "SAR", "INR", "TRY"]
 PER_THOUSAND = {"PKR", "INR", "JPY"}
 MAX_SOURCE_AGE_HOURS = 72
-MAX_KABUL_SOURCE_AGE_HOURS = 24
+MAX_KABUL_SOURCE_AGE_HOURS = 2
 
 # جدول عمومی کابل (۲۱ ارز). ضرایب: کلدار/روپیه/ین برای هزار و تومان برای یک میلیون.
 ALANCHAND_NAMES = {
@@ -178,6 +178,34 @@ def _parse_alanchand_timestamp(page, now=None):
                         time_match.group(1), time_match.group(2), now,
                         date_parts=(int(gregorian_date.group(3)), month, int(gregorian_date.group(1))),
                     )
+
+            # Current Alanchand layout publishes a dated "نرخ اسعار امروز" headline,
+            # while the "آخرین به‌روزرسانی" line contains only the quote time.
+            # In this specific layout it is safe to combine that time with the
+            # explicit solar date in the rate-table headline.
+            headline_date = re.search(
+                r"نرخ\\s*اسعار\\s*امروز.*?(\\d{1,2})\\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\\s*(\\d{4})",
+                text, re.IGNORECASE,
+            )
+            if headline_date:
+                try:
+                    gregorian = _jalali_to_gregorian(
+                        int(headline_date.group(3)),
+                        _AFGHAN_SOLAR_MONTHS[headline_date.group(2)],
+                        int(headline_date.group(1)),
+                    )
+                    stamp = _kabul_timestamp(
+                        time_match.group(1), time_match.group(2), now,
+                        date_parts=(gregorian.year, gregorian.month, gregorian.day),
+                    )
+                    if stamp:
+                        parsed_utc = datetime.fromisoformat(stamp).astimezone(timezone.utc)
+                        current_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+                        if parsed_utc <= current_utc + timedelta(minutes=5):
+                            return stamp
+                except (KeyError, TypeError, ValueError):
+                    pass
+
 
     # Fallback: some HTML variants put e.g. "14:36 1 جدی" in the USD row's last cell.
     # The headline supplies only the solar year; the day/month must come from the USD row.
