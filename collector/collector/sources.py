@@ -170,26 +170,79 @@ def _solar_date_from_match(match, current_solar):
     return _jalali_to_gregorian(year, month, day)
 
 
+class _VisibleBlocks(HTMLParser):
+    """Extract visible text blocks while keeping paragraphs/table rows separate."""
+    BLOCK_TAGS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "li", "section", "article", "br"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.blocks = []
+        self.current = []
+
+    def _flush(self):
+        value = _clean(" ".join(self.current))
+        if value:
+            self.blocks.append(value)
+        self.current = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.BLOCK_TAGS:
+            self._flush()
+
+    def handle_endtag(self, tag):
+        if tag in self.BLOCK_TAGS:
+            self._flush()
+
+    def handle_data(self, data):
+        if data and data.strip():
+            self.current.append(data)
+
+    def result(self):
+        self._flush()
+        return self.blocks
+
+
+def _visible_text_blocks(page):
+    parser = _VisibleBlocks()
+    parser.feed(_strip_non_visible_html(page))
+    return parser.result()
+
+
+def _solar_date_from_match(match, current_solar):
+    day = int(match.group(1))
+    month = _AFGHAN_SOLAR_MONTHS[match.group(2)]
+    year_text = match.group(3) if match.lastindex and match.lastindex >= 3 else None
+    current_year, current_month, current_day = current_solar
+    year = int(year_text) if year_text else current_year
+    if not year_text and (month, day) > (current_month, current_day):
+        year -= 1
+    return _jalali_to_gregorian(year, month, day)
+
+
 def _parse_alanchand_timestamp(page, now=None):
-    """Extract visible quote time and actual publication date, ignoring hidden JS."""
+    """Extract visible quote time and publication date; never read hidden JavaScript."""
     visible_html = _strip_non_visible_html(page)
-    text = _clean(re.sub(r"<[^>]+>", " ", visible_html)).translate(_DIGITS)
-    text = re.sub(r"\s+", " ", text)
+    blocks = _visible_text_blocks(visible_html)
+    text = _clean(" ".join(blocks)).translate(_DIGITS)
     current_solar = _current_afghan_solar_date(now)
     if not current_solar:
         return None
 
-    update = re.search(r"آخرین\s*به\s*روزرسانی|last\s+updated|last\s+update", text, re.IGNORECASE)
-    if not update:
+    update_block = next((block for block in blocks if re.search(
+        r"آخرین\s*به\s*روزرسانی|last\s+updated|last\s+update", block, re.IGNORECASE
+    )), None)
+    if not update_block:
         return None
-    segment = text[update.start():update.start() + 500]
+    update_text = _clean(update_block).translate(_DIGITS)
+    update = re.search(r"آخرین\s*به\s*روزرسانی|last\s+updated|last\s+update", update_text, re.IGNORECASE)
+    segment = update_text[update.start():]
     time_match = re.search(r"(?:ساعت\s*)?(\d{1,2})\s*:\s*(\d{2})", segment)
     if not time_match:
         return None
     hour, minute = time_match.group(1), time_match.group(2)
     after_time = segment[time_match.end():]
 
-    # Prefer a date explicitly attached to the update time.
+    # Prefer a date explicitly attached to the visible update line.
     solar = re.search(
         r"(?<![0-9])(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)(?:\s*(\d{4}))?",
         after_time, re.IGNORECASE,
@@ -210,7 +263,6 @@ def _parse_alanchand_timestamp(page, now=None):
     # Older quotes carry their day below the time in the USD table row.
     rows = _Rows()
     rows.feed(visible_html)
-    current_year, current_month, current_day = current_solar
     usd_row_time = None
     for row in rows.rows:
         if not row:
@@ -242,7 +294,7 @@ def _parse_alanchand_timestamp(page, now=None):
         break
 
     # Alanchand says a rate without a day label below its time was updated today.
-    # Use the explicit page date only after confirming the USD row has no old-day label.
+    # Use the visible heading date only after confirming the USD row has no old-day label.
     headline = re.search(
         r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
         text, re.IGNORECASE,
@@ -436,7 +488,7 @@ def parse_silver247(page, now=None):
 def parse_dab(page):
     """جدول دری د افغانستان بانک: نام | فروش نقده | خرید نقده."""
     parser = _Rows()
-    parser.feed(page)
+    parser.feed(_strip_non_visible_html(page))
     out = {}
     for row in parser.rows:
         code = DAB_NAMES.get(_normal_label(row[0])) if len(row) >= 3 else None
