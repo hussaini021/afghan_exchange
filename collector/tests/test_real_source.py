@@ -128,6 +128,31 @@ class RealSourceTests(unittest.TestCase):
             page, now=datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
         ))
 
+    def test_alanchand_current_page_layout_uses_headline_date_for_quote_time(self):
+        # The live page has "2 Jadi 1405" in the rate headline and only
+        # "14:04 Kabul" beside the latest-update label.
+        page = KABUL.replace(
+            "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
+            "آخرین به‌روزرسانی: ساعت ۱۴:۰۴ به وقت کابل",
+        ).replace("<td>14:36</td>", "<td>14:04</td>", 1)
+        stamp = parse_alanchand_update_timestamp(
+            page, now=datetime(2026, 12, 23, 11, 24, tzinfo=timezone.utc)
+        )
+        self.assertEqual(stamp, "2026-12-23T14:04:00+04:30")
+
+    def test_alanchand_current_quote_within_two_hours_is_live(self):
+        page = KABUL.replace(
+            "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
+            "آخرین به‌روزرسانی: ساعت ۱۴:۰۴ به وقت کابل",
+        ).replace("<td>14:36</td>", "<td>14:04</td>", 1)
+        source = RealSource(get=lambda url: page, delay=0, retries=1)
+        source.now = datetime(2026, 12, 23, 11, 24, tzinfo=timezone.utc)
+        result = source._fresh_market(
+            "Alanchand Kabul", ALANCHAND_KABUL_URL, parse_alanchand_kabul, None, "kabul"
+        )
+        self.assertEqual(result["source_updated_at"], "2026-12-23T14:04:00+04:30")
+        self.assertEqual(result["source_status"], "live")
+
     def test_old_kabul_quote_is_marked_stale_using_actual_publication_date(self):
         source = RealSource(get=lambda url: KABUL, delay=0, retries=1)
         source.now = datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
