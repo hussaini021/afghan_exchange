@@ -122,6 +122,17 @@ class RealSourceTests(unittest.TestCase):
         )
         self.assertEqual(stamp, "2026-12-22T14:36:00+04:30")
 
+    def test_alanchand_ignores_hidden_script_update_marker(self):
+        page = KABUL.replace(
+            "آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل، سه‌شنبه ۱ جدی ۱۴۰۵",
+            "آخرین به‌روزرسانی: ساعت ۱۴:۰۴ به وقت کابل",
+        ).replace("<td>14:36</td>", "<td>14:04</td>", 1)
+        page = '<script>const hidden = "آخرین به‌روزرسانی: ساعت ۰۱:۰۰ به وقت کابل";</script>' + page
+        stamp = parse_alanchand_update_timestamp(
+            page, now=datetime(2026, 12, 23, 11, 24, tzinfo=timezone.utc)
+        )
+        self.assertEqual(stamp, "2026-12-23T14:04:00+04:30")
+
     def test_alanchand_timestamp_without_attached_date_is_not_assumed_to_be_today(self):
         page = "<p>آخرین به‌روزرسانی: ساعت ۱۴:۳۶ به وقت کابل</p>"
         self.assertIsNone(parse_alanchand_update_timestamp(
