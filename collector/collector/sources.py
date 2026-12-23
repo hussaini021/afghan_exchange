@@ -225,7 +225,7 @@ def _parse_alanchand_timestamp(page, now=None):
     # the page title carries the explicit Afghan solar date. Prefer any date
     # attached to the USD row above; use this fallback only when that was absent.
     headline_date = re.search(
-        r"نرخ\\s*اسعار\\s*امروز.*?(\\d{1,2})\\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\\s*(\\d{4})",
+        r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
         text, re.IGNORECASE,
     )
     if headline_date and update_time_match:
