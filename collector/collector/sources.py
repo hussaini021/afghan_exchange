@@ -179,6 +179,33 @@ def _parse_alanchand_timestamp(page, now=None):
                 return _kabul_timestamp(time_match.group(1), time_match.group(2), now,
                     date_parts=(int(greg.group(3)), _MONTHS[greg.group(2).lower()], int(greg.group(1))))
 
+            # Current Alanchand layout places the quote time beside "آخرین به‌روزرسانی"
+            # but keeps the date in the dated "نرخ اسعار امروز" heading.
+            # Combine them only when both explicit markers exist on the same page.
+            headline_date = re.search(
+                r"نرخ\s*اسعار\s*امروز.*?(\d{1,2})\s*(حمل|ثور|جوزا|سرطان|اسد|سنبله|میزان|عقرب|قوس|جدی|دلو|حوت)\s*(\d{4})",
+                text, re.IGNORECASE,
+            )
+            if headline_date:
+                try:
+                    gd = _jalali_to_gregorian(
+                        int(headline_date.group(3)),
+                        _AFGHAN_SOLAR_MONTHS[headline_date.group(2)],
+                        int(headline_date.group(1)),
+                    )
+                    stamp = _kabul_timestamp(
+                        time_match.group(1), time_match.group(2), now,
+                        date_parts=(gd.year, gd.month, gd.day),
+                    )
+                    if stamp:
+                        stamp_utc = datetime.fromisoformat(stamp).astimezone(timezone.utc)
+                        current_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+                        if stamp_utc <= current_utc + timedelta(minutes=5):
+                            return stamp
+                except (KeyError, TypeError, ValueError):
+                    pass
+
+
     # Some page variants expose the quote date only inside the USD table row.
     rows = _Rows()
     rows.feed(page)
