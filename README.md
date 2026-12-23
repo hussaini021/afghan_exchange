@@ -42,7 +42,7 @@
 
 ## انتشار
 
-Collector خروجی را در collector/public/rates.json می‌سازد. Workflow در صورت تغییر فایل آن را commit می‌کند و سپس collector/public را با GitHub Pages منتشر می‌سازد.
+پیش از اجرای Collector، Workflow آخرین rates.json منتشرشده روی GitHub Pages را به‌عنوان cache قبلی دریافت می‌کند. Collector داده‌های تازه را با حفظ نرخ‌های معتبر قبلی می‌سازد و سپس collector/public بدون Commit مکرر به main در GitHub Pages منتشر می‌شود. این روش از تعارض Commitهای هم‌زمان جلوگیری می‌کند و cache بین اجراها حفظ می‌شود.
 
 آدرس زنده:
 https://hussaini021.github.io/afghan_exchange/rates.json
@@ -60,7 +60,7 @@ https://hussaini021.github.io/afghan_exchange/rates.json
 - generated_at زمان ساخت JSON است، نه زمان واقعی اعلام نرخ بازار.
 - تاریخ نرخ کابل از خط آخرین به‌روزرسانی یا تاریخ کنار ساعت سطر دالر استخراج می‌شود؛ تاریخ تیتر امروز به‌تنهایی مبنای تازگی نیست.
 - در Alanchand تاریخ «امروز» با تاریخ آخرین نرخ فرق دارد؛ تاریخ نرخ باید از خط «آخرین به‌روزرسانی» خوانده شود.
-- نرخ کابل پس از ۲۴ ساعت stale می‌شود؛ بررسی خودکار اپ و GitHub همچنان هر ۳۰ دقیقه درخواست می‌شود.
+- نرخ کابل پس از ۲ ساعت بدون انتشار نرخ تازه stale می‌شود؛ اپ و GitHub همچنان تقریباً هر ۳۰ دقیقه منبع را بررسی می‌کنند. زمان بررسی گوشی با زمان انتشار نرخ بازار یکی نیست.
 - زمان منبع در markets.kabul.source_updated_at و precious_metals.*.updated_at نگهداری می‌شود.
 - وضعیت live/partial/stale/unavailable را بررسی کن؛ سبز بودن Workflow به‌تنهایی تازه‌بودن تمام منابع را ثابت نمی‌کند.
 - هنگام قطعی منبع یا جدول ناقص، آخرین نرخ معتبر را حفظ کن.
