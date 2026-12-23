@@ -165,6 +165,8 @@ https://hussaini021.github.io/afghan_exchange/rates.json
 - RatesSyncScheduler: PeriodicWork هر ۳۰ دقیقه با NetworkType.CONNECTED؛ کار فوری خودکار و دستی نام‌های یکتا و جدا دارند.
 - RatesSyncWorker: اجرای Repository و انتشار نتیجه برای UI.
 - DirectPublicRatesSource: Jsoup و پارس صفحه کابل/طلا/نقره؛ سه منبع موازی؛ حداکثر ۳ تلاش هر URL، timeout حدود ۱۲ ثانیه و deadline کلی ۴۵ ثانیه.
+- پارسر کابل تاریخ کنار خط «آخرین به‌روزرسانی» را می‌خواند؛ تاریخ تیتر «امروز» را به آن وصل نکن. اگر تاریخ خط موجود نیست، timestamp جعلی نساز.
+- حداکثر عمر نرخ منتشرشده کابل ۲۴ ساعت است؛ بررسی مستقیم همچنان هر ۳۰ دقیقه انجام می‌شود.
 - RatesRepository: کش محلی، دریافت GitHub Pages، ETag، cache-buster برای دستی، ادغام timestamp-aware و نوشتن اتمیک.
 - MainActivity: هنگام onStart اگر کهنه باشد sync فوری درخواست می‌کند؛ با برگشت شبکه نیز بررسی می‌کند.
 - SettingsFragment: دکمه sync دستی و مشاهده WorkInfo.
